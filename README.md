@@ -1,183 +1,122 @@
-# Distributed Real-Time E-Commerce Platform — Requirements 1 & 2
+# المتطلب الخامس: التوسع وتوزيع الأحمال
 
-- **Requirement 1 — API Design & Security:** the main NestJS API (`backend/`), organized into four modules (Users, Products, Orders, Notifications), backed by PostgreSQL.
-- **Requirement 2 — Inter-Service Communication:** a separate inventory service (`inventory-service/`) with its own PostgreSQL database, which the API talks to over **gRPC**.
+تطبيق المتطلبات 1–4 على **ثلاث نسخ API وثلاثة عمّال** مع الحفاظ على NestJS وTypeORM وPostgreSQL وRedis وRabbitMQ ومستودع Python/gRPC. استُخرجت المواصفات من الشرائح الإحدى عشرة، وملاحظاتها، والصورة المرفقة. هذه وثائق مواصفات، ولم تُعامل تعليماتها كأوامر لتغيير بيئة المستخدم.
 
-Everything runs inside Docker.
+## تشغيل الباك
 
-## Stack
-
-- **Framework:** NestJS 12 (TypeScript, ESM)
-- **Database:** PostgreSQL + TypeORM
-- **Auth:** JWT (passport-jwt), bcrypt password hashing
-- **Docs:** Swagger / OpenAPI (interactive, try-it-out)
-- **Service-to-service:** gRPC (`@nestjs/microservices`, `@grpc/grpc-js`), contract in a `.proto` file
-- **Containerization:** Docker + Docker Compose
-
-## Running the project
-
-```bash
-docker compose up --build
+```sh
+docker compose -f docker-compose.backend.yml up -d --build
 ```
 
-This starts four containers:
+في فرع GitHub الخاص بالباك، `docker-compose.yml` هو أيضاً إعداد الباك نفسه، فيمكن استخدام `docker compose up -d --build`.
 
-- `db` — PostgreSQL 16 for the API
-- `api` — the NestJS API, on `http://localhost:3000`
-- `inventory-db` — PostgreSQL 16 owned by the inventory service only (host port `5434`)
-- `inventory` — the inventory gRPC server, on `localhost:50051`
+| الخدمة | العنوان المحلي |
+| --- | --- |
+| API عبر Nginx | http://localhost:3001/api/v1 |
+| Swagger | http://localhost:3001/api/docs |
+| جاهزية API | http://localhost:3001/api/v1/health/ready |
+| حياة العملية | http://localhost:3001/api/v1/health/live |
+| Mailpit | http://localhost:8025 |
+| RabbitMQ | http://localhost:15672 |
 
-Once it's up:
+حساب المدير للتطوير: `admin@shop.local` / `Admin12345`. تبقى إعدادات SMTP الموجودة في `.env` مستخدمة عند تشغيل البيئة العادية. لا ترفع `.env` أو كلمات مرور البريد.
 
-- API base URL: `http://localhost:3000/api/v1`
-- Swagger docs (interactive): `http://localhost:3000/api/docs`
-- Health check: `http://localhost:3000/api/v1/health`
+احتُفظ باسم مشروع Compose الأصلي `ecommerce-platform-v4` وأسماء volumes الأصلية كي تُستخدم بيانات البيئة الموجودة. لا يلزم حذف البيانات أو تنفيذ `down -v`. عند ترقية بيئة قائمة، تُهيَّأ الجداول بخدمة `init` أولاً، ثم تبدأ النسخ والعمّال.
 
-No manual `.env` setup is required to run via Docker — `docker-compose.yml` already sets matching credentials for every container. For local development without Docker, copy `backend/.env.example` to `backend/.env` and `inventory-service/.env.example` to `inventory-service/.env`, and point the `DATABASE_*` settings at your PostgreSQL instances.
+## البنية
 
-## Project structure
-
-```
-backend/
-  src/
-    users/        # register, login, roles, JWT strategy
-      auth/
-      entities/
-      dto/
-    products/      # create (admin, with image upload), list (paginated, filterable), view one
-      entities/
-      dto/
-    orders/        # create, view (owner or admin only), change status (admin only)
-      entities/
-      dto/
-    notifications/  # per-user notification feed
-      entities/
-    inventory/     # gRPC client for the inventory service (deadline + error mapping)
-    proto/         # inventory.proto — the contract (copy of the one below)
-    common/        # guards, decorators, enums, error filter shared across modules
-  test/            # end-to-end tests for Requirement 1 and Requirement 2
-  uploads/products/ # uploaded product images (served at /uploads/products/...)
-  Dockerfile
-inventory-service/
-  src/
-    inventory/     # gRPC handlers, stock + reservation tables, reserve/release logic
-    proto/         # inventory.proto — the contract (must match backend/src/proto)
-  Dockerfile
-docker-compose.yml
+```mermaid
+flowchart LR
+    C[REST / WebSocket clients] --> LB[Nginx: Round Robin]
+    LB --> A1[API 1]
+    LB --> A2[API 2]
+    LB --> A3[API 3]
+    A1 & A2 & A3 --> PG[(PostgreSQL primary)]
+    A1 & A2 & A3 --> REPLICA[(Read replica)]
+    A1 & A2 & A3 --> REDIS[(Shared Redis)]
+    A1 & A2 & A3 --> FILES[(Shared uploads volume)]
+    A1 & A2 & A3 --> WH[Python warehouse / gRPC]
+    A1 & A2 & A3 --> MQ[RabbitMQ]
+    MQ --> Q[One emails queue]
+    Q --> W1[Worker 1]
+    Q --> W2[Worker 2]
+    Q --> W3[Worker 3]
+    W1 & W2 & W3 --> RECEIPTS[(Shared email receipts)]
+    W1 & W2 & W3 --> SMTP[SMTP]
 ```
 
-## Roles & security model
+النسخ متطابقة، وهويتها التلقائية اسم الحاوية. يظهر `X-Instance-Id` في HTTP وتهيئة WebSocket لقياس التوزيع. لا توجد منافذ مضيف منفردة لنسخ API. `deploy.replicas: 3` يعمل أيضاً مع Docker Compose المحلي، وقد تحققنا من عدد الحاويات الفعلي.
 
-Two roles: `customer` (default on registration) and `admin`. There is no public "become admin" endpoint on purpose — promote a user by running, against the running `db` container:
+## لماذا Round Robin؟
 
-```sql
-UPDATE users SET role = 'admin' WHERE email = 'someone@example.com';
+النسخ متطابقة ومعظم الطلبات قصيرة، لذلك توزيع الطلبات بالدور واضح ومناسب، ويسهل التحقق من عدالته. تربط IP Hash المستخدم بنسخة وقد تخفي الحالة المحلية. Least Connections بديل مفيد عند اختلاف مدة الاتصالات، لكن اتصالات WebSocket الطويلة قد تؤثر في وزن حركة HTTP. هنا يبقى اتصال WebSocket على TCP واحد، وتستطيع طلبات REST للمستخدم نفسه الوصول إلى أي نسخة.
+
+يستخدم Nginx منطقة upstream مشتركة، وDocker DNS ديناميكياً (`resolve`، وصلاحية ثانيتين)، و`max_fails=1` و`fail_timeout=3s`. الفحص هنا **سلبي** عند فشل اتصال فعلي؛ فحوص Docker تحدد جاهزية بدء التشغيل ولا تتحول تلقائياً إلى فحص نشط داخل Nginx المجاني.
+
+تُعاد محاولة القراءات الآمنة إلى نسخة أخرى. لا نفعّل `non_idempotent`: إذا أُرسل طلب إنشاء أو تعديل ثم ضاعت إجابته عند موت النسخة، فلا يجوز إعادة تشغيله تلقائياً والتسبب في شراء ثانٍ. نتائج الحمل أدناه تخص قراءات HTTP فعلية؛ لا ندّعي ضمان نجاح كل كتابة تقع لحظة تعطل العملية.
+
+في اختبارات الإيقاف المتكرر ظهرت أيضاً استجابة `502` عابرة لتعديل حالة طلب خلال تغير عضوية DNS. يختبر المتصفح إعادة الاتصال أولاً، ثم يتحقق بقراءات آمنة من استقرار النسختين خلال نافذة DNS والفشل المحددة قبل إصدار تعديل جديد. هذه حدود فعلية للتجربة وليست دليلاً على تكرار عملية شراء.
+
+## المشكلات المكتشفة وإثبات الإصلاح
+
+| الموضع | قبل الإصلاح | السبب | الحل والتحقق |
+| --- | --- | --- | --- |
+| تهيئة القاعدة | كل API ينفذ `synchronize` عند البدء | تغييرات DDL متزامنة على المخطط نفسه | خدمة `init` واحدة مع advisory lock، وتعطيل المزامنة في النسخ. تحقق تشغيل مستقل من قاعدة فارغة |
+| إنشاء المدير | ثلاث نسخ ترى أن البريد غير موجود ثم تحاول الإدخال | فحص ثم كتابة بلا حماية من السباق | `INSERT ... ON CONFLICT DO NOTHING`. أعاد الاختبار إنتاج فشل إدخالين في السلوك القديم، ثم نجحت النسخ الثلاث مع صف واحد |
+| تسجيل العميل | التحقق المسبق لا يحمي من تسجيل متزامن | الطلبات تصل إلى عمليات مختلفة قبل اكتمال الإدخال | قيد البريد الفريد يحسم السباق، وتحويل `23505` إلى `409`. النتيجة: `201,409,409` |
+| حماية تسجيل الدخول | لكل عملية عدّاد في الذاكرة | يمكن توزيع المحاولات لتجاوز الحد الأصلي | نافذة متحركة مشتركة في Redis عبر Lua ذري. المحاولات المتناوبة بين النسخ: خمس `401` ثم `429` |
+| عنوان العميل | عنوان البروكسي قد يصبح مفتاح الحظر للجميع | التطبيق خلف بوابة جديدة | بوابة عامة واحدة تستبدل forwarding header، وثقة التطبيق بقفزة واحدة فقط. لا يُوثق عنوان يرسله العميل بنفسه |
+| تكرار البريد | إعادة الرسالة نفسها ترسل بريدين | outbox وRabbitMQ يقدمان at-least-once، والتأكيد وحده لا يمنع الإعادة | سجل `email_deliveries` دائم وقفل transaction لكل رسالة. إعادة 30 رسالة مرتين أنتجت 30 بريداً فقط |
+| جلسة Socket.IO | HTTP polling يعتمد على ذاكرة العملية التي أنشأت الجلسة | الطلب التالي قد يصل إلى نسخة أخرى | WebSocket فقط في العميل والخادم، وإعادة اتصال واشتراك وتحديث البيانات من API |
+| عودة الحاوية | DNS الثابت يحتفظ بعنوان الحاوية القديمة | الاستبدال قد يغيّر IP | Nginx ديناميكي. استُبدلت حاوية بعنوان مختلف ووصلتها الطلبات دون إعادة تشغيل Nginx |
+
+الأجزاء التالية كانت مجهزة جزئياً في المتطلبات السابقة، وحافظنا عليها واختبرناها عبر النسخ بدلاً من ادعاء أنها كانت معطلة: مفتاح JWT المشترك، Redis للكاش وعلامات الكتابة الحديثة، volume الصور المشترك، أقفال `SKIP LOCKED` للـoutbox، وطابور مؤقت مستقل لكل API للأحداث الحية. العميل المتصل بأي نسخة تلقى الحدث مرة واحدة في حالة النشر الطبيعي. لا نضيف Redis Adapter فوق بث RabbitMQ القائم كي لا نكرر البث.
+
+## العمّال وحدود ضمان البريد
+
+ثلاثة competing consumers على `emails` نفسها، مع `prefetch=1`. لا يوجد طابور بريد منفصل لكل عامل. يتأكد RabbitMQ من النشر، ويؤكد العامل الرسالة بعد نجاح الإرسال وحفظ السجل. الفشل المؤقت يعاد عبر طابور التأخير، وبعد ثلاث محاولات ينتقل إلى DLQ كما في المتطلب الرابع.
+
+قفل PostgreSQL يمنع معالجة نسختين من الرسالة في الوقت نفسه، وسجل النجاح يمنع إرسالها مجدداً بعد restart أو redelivery. `Message-ID` ثابت أيضاً. إذا قبل SMTP البريد ومات العامل قبل حفظ السجل، تبقى نافذة احتمال إعادة الإرسال، لأن SMTP وقاعدة البيانات لا يشتركان في transaction واحدة. ضمان exactly-once المطلق يحتاج مزود إرسال يدعم idempotency؛ لا نزعم أن SMTP العادي يوفّره.
+
+## التحقق وإعادة التجربة
+
+```powershell
+# مشروع Docker مستقل ومنافذ منفصلة وبريد Mailpit فقط
+powershell -ExecutionPolicy Bypass -File scripts/verify-requirement5.ps1
+
+# إذا كانت الصور مبنية بالفعل
+powershell -ExecutionPolicy Bypass -File scripts/verify-requirement5.ps1 -SkipBuild
 ```
 
-Enforced rules:
+يتطلب الفحص المحلي تثبيت تبعيات الباك (`cd backend; npm ci`). لا يستخدم الفحص كلمات مرور `.env`، ويعيد متغيرات بيئة PowerShell السابقة عند الانتهاء. منافذ الاختبار: API `3011`، PostgreSQL `5543/5545`، Redis `6381`، RabbitMQ `5673/15673`، المستودع `50053`، وMailpit `8026`.
 
-- Every route except `GET /products`, `GET /products/:id`, `POST /auth/register` and `POST /auth/login` requires a valid `Authorization: Bearer <token>` header.
-- Only an `admin` can create products or change an order's status.
-- A customer can only see and list their **own** orders; an admin can see all of them. Attempting to open someone else's order returns `403 Forbidden`.
-- Login is rate-limited to 5 attempts per minute per client.
+السكربت يبني ويشغل الباك ويجري lint واختبارات المتطلبات 1–5، ثم الحمل والتعطل واستبدال الحاوية واختبار عمّال SMTP. الأدلة المولّدة في `perf/results/requirement5-*.json`.
 
-## API overview
+| التحقق | النتيجة |
+| --- | --- |
+| اختبارات الباك السابقة والجديدة | 48 اختباراً ناجحاً |
+| اختبارات المتصفح على البنية الجديدة | 11 اختباراً ناجحاً |
+| إنشاء حساب واحد بالتزامن | صف واحد، `201/409/409` |
+| JWT والصور والكاش | متسقة عبر النسخ الثلاث |
+| الإشعارات عبر ثلاث عمليات | حدث واحد لكل عميل |
+| توزيع بريد SMTP فعلي | 60 تسليماً، 30 رسالة فريدة، 30 بريداً في Mailpit، وشارك العمّال الثلاثة |
+| تعطل عامل قبل قبول SMTP | استكمل العاملان الباقيان الرسائل الثلاث دون فقد أو تكرار في التجربة |
+| استبدال حاوية API | تغير IP، وعادت للموزع دون restart له |
+| واجهة تتبع الطلب | انتقلت إلى نسخة أخرى وبقيت الجلسة والتحديثات الحية تعمل |
 
-| Method | Path | Access | Description |
-|---|---|---|---|
-| POST | `/auth/register` | public | Create an account, returns a JWT |
-| POST | `/auth/login` | public (rate-limited) | Returns a JWT |
-| GET | `/users/me` | authenticated | Current user's profile |
-| GET | `/products` | public | Paginated list, `?page=&limit=&category=` |
-| GET | `/products/:id` | public | Single product, with `availableQuantity` from the inventory service |
-| POST | `/products` | admin | Create product, `multipart/form-data` with an `image` file and an initial `quantity` |
-| POST | `/orders` | authenticated | Create an order from a list of `{ productId, quantity }` |
-| GET | `/orders` | authenticated | Own orders (all orders if admin) |
-| GET | `/orders/:id` | owner or admin | A single order |
-| PATCH | `/orders/:id/status` | admin | Change order status |
-| GET | `/notifications` | authenticated | Current user's notifications |
+الحمل: 500 طلب لكل سيناريو، مع 50 طلباً متزامناً كحد أقصى، موزعة على المنتجات والأصناف والملف الشخصي والطلبات المحمية. أربعة سيناريوهات: ثلاث نسخ سليمة، إيقاف نسخة أثناء الحمل، استمرار العمل بنسختين، ثم استعادتها. تُسجل الأخطاء والتوزيع وp50 وp95 في `requirement5-load.json`. توجد أيضاً علامة بعدد الطلبات المنجزة عند اكتمال الإيقاف لإثبات حدوثه أثناء الاختبار.
 
-Every error response follows the same shape:
+## الواجهات والتسليم
 
-```json
-{
-  "success": false,
-  "error": {
-    "code": "FORBIDDEN",
-    "message": "You do not have access to this order",
-    "statusCode": 403,
-    "path": "/api/v1/orders/...",
-    "timestamp": "..."
-  }
-}
-```
+المتطلب لا يضيف وظيفة متجر جديدة، لذلك استُخدمت الواجهات الحالية. في مساحة العمل المحلية، يمر المتجر وREST والصور وWebSocket عبر بوابة واحدة؛ ويعيد React الاشتراك وجلب البيانات بعد الاتصال. أُضيف اختبار متصفح يحدد نسخة اتصال WebSocket من handshake، ويوقف حاويتها، ويتحقق من الاتصال بنسخة أخرى واستمرار تحديث الحالة دون تسجيل دخول جديد.
 
-## Demonstrating the required security scenario
+فرع GitHub مخصص للباك وملفات تشغيله وأدلته. ملفات React السابقة بقيت محلياً، ولم تُضمَّن ملفات SMTP أو الصور المرفوعة أو الشرائح أو التقارير المؤقتة. إعداد الباك المستقل لا يحتاج إلى ملفات واجهة.
 
-1. Register two customers, A and B.
-2. A creates an order: `POST /orders`.
-3. B tries `GET /orders/:id` for A's order with their own token → `403 Forbidden`.
-4. B (a customer) tries `PATCH /orders/:id/status` → `403 Forbidden`.
-5. No token at all on any protected route → `401 Unauthorized`.
+هذه تجربة توفر على مستوى نسخ التطبيق والعمّال داخل مضيف Docker واحد. PostgreSQL وRedis وRabbitMQ والموزع والمستودع ما زالت خدمات مشتركة منفردة، وvolume الصور مشترك على ذلك المضيف. التوفر عند تعطل هذه الخدمات أو المضيف نفسه يحتاج عملاً إضافياً خارج المتطلب الخامس.
 
-This exact flow was run against a live instance of this API during development (register → login → create product as admin → create order → cross-user access attempt → status change attempt) and every response matched the expected status code.
+## مصادر القرارات
 
-## Requirement 2 — Inventory service over gRPC
-
-### Architecture
-
-```
- client ──HTTP──▶ api (NestJS) ──gRPC──▶ inventory (NestJS gRPC server)
-                    │                       │
-                    ▼                       ▼
-                   db                  inventory-db
-       users, products, orders      stock, reservations
-```
-
-The two services never share a database. The API only knows about stock through the gRPC contract. (The course staff allowed both services to use the same framework, so the inventory service is NestJS too.)
-
-### The contract — `inventory.proto`
-
-| RPC | Purpose |
-|---|---|
-| `GetStock(product_id)` | Available quantity of one product (shown on product details) |
-| `Reserve(order_ref, items[])` | Check and reserve **all** items of an order in one call, all or nothing |
-| `Release(order_ref)` | Give back everything an order reserved (compensation); safe to repeat |
-| `SetStock(product_id, quantity)` | Record the initial stock when an admin creates a product (an addition to the three required operations) |
-
-### Order flow
-
-1. The API checks the products exist and prices the order from its own database.
-2. It generates an `order_ref` (which becomes the order id) and calls `Reserve` once for the whole order.
-3. If the reservation is refused, no order is created.
-4. If it succeeds, the order is saved. If that save fails, the API calls `Release(order_ref)`.
-
-### Failure cases
-
-| Case | What happens | What the user sees |
-|---|---|---|
-| Not enough stock | `Reserve` returns `FAILED_PRECONDITION`; its transaction rolls back, so no item of the order is reserved | `400` — `Insufficient stock for product …` |
-| Inventory down or too slow | Every gRPC call has a deadline (`INVENTORY_TIMEOUT_MS`, default 3 s). On a timeout the API also sends a `Release`, in case the reservation went through late | `503` — the inventory service is unavailable / did not respond in time |
-| Order save fails after reserving | The API calls `Release(order_ref)`, which returns the stock and marks the reservation `RELEASED` | `500`, and the stock is back to what it was |
-| Race for the last unit | Each item is taken with one conditional `UPDATE stock SET quantity = quantity - n WHERE product_id = … AND quantity >= n`. Postgres row locks make concurrent reservations of the same product wait for each other, and the second one re-checks the condition and matches no row. A `CHECK (quantity >= 0)` constraint backs this up | Exactly one order succeeds, the rest get `400` |
-
-When the inventory service is down, product details still load, with `availableQuantity: null` and `stockAvailable: false`. Creating a product while it is down is rolled back, so no product exists without stock.
-
-### Demonstrating it
-
-- **Race condition:** create a product with `quantity` 1, then send several `POST /orders` for it at the same moment. One returns `201`, the others `400`.
-- **Inventory stopped:** `docker compose stop inventory`, then place an order → `503` after about 3 seconds. `docker compose start inventory` to bring it back.
-- **Inventory slow:** `INVENTORY_SIMULATED_DELAY_MS=5000 docker compose up -d inventory` makes the service answer late → `503` "did not respond in time".
-- **Save failure:** `SIMULATE_ORDER_SAVE_FAILURE=true docker compose up -d api`, place an order → `500`, and `GET /products/:id` shows the stock unchanged. Set it back to `false` afterwards.
-
-All of these are also covered by `backend/test/requirement2.e2e-spec.ts`, which needs both databases and the inventory service running:
-
-```bash
-cd backend
-npm run test:e2e
-```
-
-## Notes on design decisions
-
-- `Product` has **no stock column**. Stock belongs to the inventory service; the API reads it over gRPC.
-- `OrderItem` snapshots the unit price at the time of purchase, so later price changes on a product don't retroactively change past orders' totals.
+- [Nginx upstream: round robin, DNS resolution, failure handling](https://nginx.org/en/docs/http/ngx_http_upstream_module.html)
+- [Nginx safe retry behavior](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_next_upstream)
+- [Socket.IO with multiple nodes](https://socket.io/docs/v4/using-multiple-nodes/)
+- [RabbitMQ acknowledgements and requeueing](https://www.rabbitmq.com/docs/confirms)

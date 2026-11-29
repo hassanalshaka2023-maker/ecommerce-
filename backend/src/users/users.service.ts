@@ -8,7 +8,7 @@ import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import bcrypt from 'bcrypt';
 import { Repository } from 'typeorm';
-import { Role } from '../common/auth.js';
+import { seedAdmin } from './seed-admin.js';
 import { User } from './user.entity.js';
 import { LoginDto, RegisterDto } from './users.dto.js';
 
@@ -21,16 +21,7 @@ export class UsersService implements OnModuleInit {
 
   // Creates the first admin on startup; there is deliberately no endpoint for it.
   async onModuleInit() {
-    const { ADMIN_EMAIL: email, ADMIN_PASSWORD: password } = process.env;
-    if (email && password && !(await this.users.existsBy({ email }))) {
-      const passwordHash = await bcrypt.hash(password, 10);
-      await this.users.save({
-        name: 'Admin',
-        email,
-        passwordHash,
-        role: Role.ADMIN,
-      });
-    }
+    await seedAdmin(this.users);
   }
 
   async register({ name, email, password }: RegisterDto) {
@@ -38,9 +29,20 @@ export class UsersService implements OnModuleInit {
       throw new ConflictException('Email is already registered');
     }
     const passwordHash = await bcrypt.hash(password, 10);
-    return this.issueToken(
-      await this.users.save({ name, email, passwordHash }),
-    );
+    try {
+      return this.issueToken(
+        await this.users.save({ name, email, passwordHash }),
+      );
+    } catch (error) {
+      // The unique index arbitrates simultaneous registrations on different replicas.
+      if (
+        (error as { driverError?: { code?: string } }).driverError?.code ===
+        '23505'
+      ) {
+        throw new ConflictException('Email is already registered');
+      }
+      throw error;
+    }
   }
 
   async login({ email, password }: LoginDto) {
@@ -50,6 +52,13 @@ export class UsersService implements OnModuleInit {
       throw new UnauthorizedException('Invalid email or password');
     }
     return this.issueToken(user);
+  }
+
+  async profile(id: string) {
+    const user = await this.users.findOneBy({ id });
+    if (!user) throw new UnauthorizedException('Account no longer exists');
+    const { name, email, role } = user;
+    return { id, name, email, role };
   }
 
   /** For other modules: they ask for a user's contact here instead of reading our table. */

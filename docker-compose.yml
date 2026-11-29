@@ -1,13 +1,51 @@
-name: ecommerce-platform
+name: ecommerce-platform-v4
+
+x-backend: &backend
+  image: ${COMPOSE_PROJECT_NAME:-ecommerce-platform-v4}-backend:req5
+  build:
+    context: ./backend
+    additional_contexts:
+      proto: ./proto
+
+x-api-environment: &api-environment
+  DATABASE_URL: postgres://postgres:postgres@db:5432/ecommerce
+  DATABASE_REPLICA_URL: postgres://postgres:postgres@db-replica:5432/ecommerce
+  DB_SYNCHRONIZE: "false"
+  DB_POOL_SIZE: "8"
+  TRUST_PROXY_HOPS: "1"
+  JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me}
+  FRONTEND_ORIGINS: ${FRONTEND_ORIGINS:-http://localhost:5173,http://localhost:4173}
+  ADMIN_EMAIL: admin@shop.local
+  ADMIN_PASSWORD: Admin12345
+  WAREHOUSE_URL: warehouse:50051
+  REDIS_URL: redis://redis:6379
+  RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+  DB_LOGGING: ${DB_LOGGING:-false}
 
 services:
+  load-balancer:
+    image: nginx:1.28-alpine
+    ports:
+      - "127.0.0.1:${API_PORT:-3001}:80"
+    volumes:
+      - ./deploy/nginx-backend.conf:/etc/nginx/nginx.conf:ro
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/api/v1/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   db:
     image: postgres:16-alpine
     environment:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: ecommerce
     ports:
-      - "5433:5432" # 5433 on the host, so it never clashes with a locally installed Postgres
+      - "127.0.0.1:${DB_PORT:-5433}:5432"
     volumes:
       - db_data:/var/lib/postgresql/data
       - ./db/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
@@ -17,8 +55,6 @@ services:
       interval: 3s
       retries: 10
 
-  # Read-only copy of db. On its first start it copies the primary (pg_basebackup),
-  # and -R makes it follow the primary's changes from then on.
   db-replica:
     image: postgres:16-alpine
     user: postgres
@@ -30,7 +66,7 @@ services:
       chmod 700 /var/lib/postgresql/data;
       exec postgres"
     ports:
-      - "5435:5432"
+      - "127.0.0.1:${REPLICA_PORT:-5435}:5432"
     volumes:
       - replica_data:/var/lib/postgresql/data
     depends_on:
@@ -41,77 +77,94 @@ services:
       interval: 3s
       retries: 20
 
-  api:
-    build:
-      context: ./backend
-      additional_contexts:
-        proto: ./proto
-    environment:
-      DATABASE_URL: postgres://postgres:postgres@db:5432/ecommerce
-      DATABASE_REPLICA_URL: postgres://postgres:postgres@db-replica:5432/ecommerce
-      JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me}
-      ADMIN_EMAIL: admin@shop.local
-      ADMIN_PASSWORD: Admin12345
-      WAREHOUSE_URL: warehouse:50051
-      REDIS_URL: redis://redis:6379
-      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
-      DB_LOGGING: ${DB_LOGGING:-false} # true prints every SQL query in the api logs
-    ports:
-      - "3001:3000"
-    volumes:
-      - uploads_data:/app/uploads
+  # Schema changes finish once, before any replica or email consumer starts.
+  init:
+    <<: *backend
+    command: ["node", "dist/database/bootstrap.js"]
+    environment: *api-environment
     depends_on:
       db:
         condition: service_healthy
+
+  api:
+    <<: *backend
+    environment: *api-environment
+    expose: ["3000"]
+    deploy:
+      replicas: 3
+    restart: unless-stopped
+    stop_grace_period: 30s
+    volumes:
+      - uploads_data:/app/uploads
+    depends_on:
+      init:
+        condition: service_completed_successfully
       db-replica:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+      warehouse:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      start_period: 20s
+      retries: 10
 
-  # Sends the confirmation email of every new order. Same code as the api, a different program:
-  # it only reads the "emails" queue, and the api never waits for it.
+  # Competing consumers: every worker reads the SAME durable queue.
   worker:
-    build:
-      context: ./backend
-      additional_contexts:
-        proto: ./proto
+    <<: *backend
     command: ["node", "dist/worker/main.js"]
+    deploy:
+      replicas: 3
+    restart: unless-stopped
+    stop_grace_period: 30s
     environment:
+      DATABASE_URL: postgres://postgres:postgres@db:5432/ecommerce
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
-      # By default the emails go to Mailpit (http://localhost:8025). For a real provider,
-      # put the SMTP_* values in a .env file next to this one (see .env.example).
       SMTP_HOST: ${SMTP_HOST:-mailpit}
       SMTP_PORT: ${SMTP_PORT:-1025}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
       MAIL_FROM: ${MAIL_FROM:-shop@example.com}
     depends_on:
+      init:
+        condition: service_completed_successfully
       rabbitmq:
         condition: service_healthy
 
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
     ports:
-      - "5672:5672"
-      - "15672:15672" # management page: http://localhost:15672 (guest / guest)
+      - "127.0.0.1:${RABBIT_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBIT_MANAGEMENT_PORT:-15672}:15672"
     volumes:
-      - rabbit_data:/var/lib/rabbitmq # queues and their messages survive a restart
+      - rabbit_data:/var/lib/rabbitmq
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 5s
       retries: 20
 
-  # Catches every email in a web page, so the whole flow can be seen without a real mail account.
   mailpit:
     image: axllent/mailpit
     ports:
-      - "8025:8025" # web page
-      - "1025:1025" # SMTP
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
+      - "127.0.0.1:${SMTP_TEST_PORT:-1025}:1025"
 
   redis:
     image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "6379:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 10
 
   warehouse-db:
     image: postgres:16-alpine
@@ -119,7 +172,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: warehouse
     ports:
-      - "5434:5432"
+      - "127.0.0.1:${WAREHOUSE_DB_PORT:-5434}:5432"
     volumes:
       - warehouse_data:/var/lib/postgresql/data
     healthcheck:
@@ -135,12 +188,10 @@ services:
     environment:
       DATABASE_URL: postgresql://postgres:postgres@warehouse-db:5432/warehouse
     ports:
-      - "50051:50051"
+      - "127.0.0.1:${WAREHOUSE_PORT:-50052}:50051"
     depends_on:
       warehouse-db:
         condition: service_healthy
-
-
 
 volumes:
   db_data:
@@ -148,4 +199,4 @@ volumes:
   uploads_data:
   warehouse_data:
   rabbit_data:
-
+  redis_data:

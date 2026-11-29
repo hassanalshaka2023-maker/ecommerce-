@@ -4,6 +4,7 @@ import {
   IsOptional,
   IsString,
   Length,
+  MaxLength,
   Matches,
   Min,
 } from 'class-validator';
@@ -35,6 +36,11 @@ export class UpdateProductDto extends PartialType(
 ) {}
 
 export class QueryProductsDto extends PageQueryDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  q?: string;
+
   @IsOptional()
   @IsString()
   category?: string;

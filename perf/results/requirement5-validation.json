@@ -1,0 +1,29 @@
+{
+  "backend": {
+    "passed": 48,
+    "failed": 0,
+    "success": true
+  },
+  "browser": {
+    "startTime": "2026-11-29T15:40:13.835Z",
+    "duration": 23677.077,
+    "expected": 11,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  },
+  "verification": {
+    "backendDockerBuild": "passed, using the committed Dockerfile and pinned Node image",
+    "frontendBuild": "npm run build passed",
+    "backendOnlyColdStartup": "passed with fresh PostgreSQL volumes",
+    "lint": "passed"
+  },
+  "repeatedBrowserFailover": {
+    "startTime": "2026-11-29T15:44:10.852Z",
+    "duration": 25256.015,
+    "expected": 3,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

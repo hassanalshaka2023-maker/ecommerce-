@@ -1,0 +1,46 @@
+{
+  "timestamp": "2026-11-29T15:40:02.603Z",
+  "project": "ecommerce-req5-test",
+  "dnsReplacement": {
+    "oldInstance": "4c476fccb1f5",
+    "newInstance": "c132a68b586a",
+    "oldIp": "172.18.0.13",
+    "newIp": "172.18.0.15",
+    "discoveredWithoutNginxRestart": true
+  },
+  "realSmtpWorkers": {
+    "consumers": 3,
+    "deliveriesPublished": 60,
+    "uniqueMessages": 30,
+    "mailpitMessages": 30,
+    "workers": [
+      {
+        "worker_id": "90c7831a1d62",
+        "sent": 8
+      },
+      {
+        "worker_id": "37734e58fb62",
+        "sent": 12
+      },
+      {
+        "worker_id": "079c3d207316",
+        "sent": 10
+      }
+    ]
+  },
+  "workerCrash": {
+    "stoppedInstance": "079c3d207316",
+    "pendingMessages": 3,
+    "smtpMessages": 3,
+    "recoveredBy": [
+      {
+        "worker_id": "37734e58fb62",
+        "sent": 1
+      },
+      {
+        "worker_id": "90c7831a1d62",
+        "sent": 2
+      }
+    ]
+  }
+}

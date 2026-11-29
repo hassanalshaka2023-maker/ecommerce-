@@ -1,0 +1,11 @@
+{
+  "timestamp": "2026-11-29T15:44:35.265Z",
+  "originalInstance": "4e1a898767e2",
+  "handshakeInstances": [
+    "4e1a898767e2",
+    "c132a68b586a"
+  ],
+  "stayedAuthenticated": true,
+  "reconciledStatus": "confirmed",
+  "receivedLiveStatusAfterReconnect": "shipped"
+}

@@ -5,4 +5,5 @@ import { setupApp } from './app.setup.js';
 
 const app = await NestFactory.create<NestExpressApplication>(AppModule);
 setupApp(app);
+app.enableShutdownHooks();
 await app.listen(process.env.PORT ?? 3000);

@@ -1,0 +1,55 @@
+{
+  "timestamp": "2026-11-29T15:33:36.660Z",
+  "adminSeed": {
+    "legacyRejected": 2,
+    "fixedSuccessfulReplicas": 3,
+    "adminRows": 1
+  },
+  "registration": {
+    "statuses": [
+      409,
+      201,
+      409
+    ],
+    "jwtAcceptedOnReplicas": 3
+  },
+  "loginProtection": {
+    "statuses": [
+      401,
+      401,
+      401,
+      401,
+      401,
+      429
+    ],
+    "replicas": 3
+  },
+  "sharedState": {
+    "imageVerifiedOnReplicas": 3,
+    "newPriceVerifiedOnReplicas": 3
+  },
+  "realtime": {
+    "clientsOnDifferentReplicas": 3,
+    "deliveriesPerClient": [
+      1,
+      1,
+      1
+    ]
+  },
+  "workers": {
+    "legacySendsForOneMessageId": 2,
+    "published": 60,
+    "uniqueMessages": 30,
+    "emailsSent": 30,
+    "perWorker": [
+      11,
+      14,
+      5
+    ],
+    "dedupSurvivedRestart": true
+  },
+  "workerFailover": {
+    "unfinishedDeliveryRecovered": true,
+    "completed": 1
+  }
+}

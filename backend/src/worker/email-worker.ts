@@ -1,4 +1,7 @@
 import type { ConfirmChannel, ConsumeMessage } from 'amqplib';
+import { hostname } from 'node:os';
+import { createHash } from 'node:crypto';
+import type { EmailDeliveryStore } from './email-delivery.store.js';
 import {
   assertTopology,
   connectBroker,
@@ -10,6 +13,7 @@ import {
 } from '../messaging/broker.js';
 
 export interface Email {
+  messageId?: string;
   to: string;
   subject: string;
   text: string;
@@ -45,7 +49,7 @@ export function buildEmail({ order, customer }: OrderCreated): Email {
  * middle, RabbitMQ gives the message to the next worker. A failure is retried after a delay;
  * after MAX_ATTEMPTS the message is moved to the dead-letter queue (DLQ) to be looked at.
  */
-export function startEmailWorker(send: SendEmail) {
+export function startEmailWorker(send: SendEmail, store?: EmailDeliveryStore) {
   return connectBroker(async (connection) => {
     const channel = await connection.createConfirmChannel();
     channel.on('error', () => {});
@@ -54,9 +58,17 @@ export function startEmailWorker(send: SendEmail) {
     await channel.consume(EMAIL_QUEUE, async (message) => {
       if (!message) return;
       try {
-        await send(buildEmail(JSON.parse(message.content.toString())));
+        const event = JSON.parse(message.content.toString()) as OrderCreated;
+        const id = `${EMAIL_QUEUE}:${message.properties.messageId ?? event.order.id}`;
+        const email = buildEmail(event);
+        email.messageId = `<${createHash('sha256').update(id).digest('hex')}@orders.shop.local>`;
+        const sent = store
+          ? await store.deliverOnce(id, () => send(email))
+          : (await send(email), true);
         channel.ack(message);
-        console.log(`email sent (message ${message.properties.messageId})`);
+        console.log(
+          `worker=${hostname()} email=${sent ? 'sent' : 'duplicate-skipped'} message=${message.properties.messageId}`,
+        );
       } catch (error) {
         await retryOrBury(channel, message, error);
       }
@@ -83,6 +95,11 @@ async function retryOrBury(
     await channel.waitForConfirms();
     channel.ack(message); // the copy is safe in the other queue, so the original can go
   } catch {
-    channel.nack(message, false, true); // could not move it: put it back, nothing is lost
+    // A closed channel has already requeued its unacknowledged deliveries.
+    try {
+      channel.nack(message, false, true);
+    } catch {
+      /* broker will redeliver */
+    }
   }
 }
