@@ -1,0 +1,80 @@
+{
+  "timestamp": "2026-11-29T15:41:04.765Z",
+  "project": "ecommerce-req5-test",
+  "origin": "http://localhost:3011",
+  "requestsPerScenario": 500,
+  "concurrency": 50,
+  "scenarios": [
+    {
+      "name": "healthy-three-replicas",
+      "requests": 500,
+      "successes": 500,
+      "errors": 0,
+      "distribution": {
+        "c132a68b586a": 167,
+        "6df79481abee": 166,
+        "4e1a898767e2": 167
+      },
+      "p50Ms": 71.2,
+      "p95Ms": 264.41,
+      "maxMs": 469.4,
+      "elapsedMs": 2051.6,
+      "failures": []
+    },
+    {
+      "name": "stop-one-replica-during-load",
+      "requests": 500,
+      "successes": 500,
+      "errors": 0,
+      "distribution": {
+        "6df79481abee": 71,
+        "4e1a898767e2": 214,
+        "c132a68b586a": 215
+      },
+      "p50Ms": 64.25,
+      "p95Ms": 154.51,
+      "maxMs": 200.03,
+      "elapsedMs": 1823.45,
+      "failures": []
+    },
+    {
+      "name": "one-replica-stopped",
+      "requests": 500,
+      "successes": 500,
+      "errors": 0,
+      "distribution": {
+        "c132a68b586a": 250,
+        "4e1a898767e2": 250
+      },
+      "p50Ms": 30.38,
+      "p95Ms": 83.78,
+      "maxMs": 121.02,
+      "elapsedMs": 1505.06,
+      "failures": []
+    },
+    {
+      "name": "recovered-three-replicas",
+      "requests": 500,
+      "successes": 500,
+      "errors": 0,
+      "distribution": {
+        "4e1a898767e2": 174,
+        "c132a68b586a": 175,
+        "6df79481abee": 151
+      },
+      "p50Ms": 26.34,
+      "p95Ms": 121.32,
+      "maxMs": 193.17,
+      "elapsedMs": 1465.54,
+      "failures": []
+    }
+  ],
+  "fault": {
+    "container": "/ecommerce-req5-test-api-5",
+    "instance": "6df79481abee",
+    "requestedAt": "2026-11-29T15:41:07.753Z",
+    "stoppedAt": "2026-11-29T15:41:08.632Z",
+    "completedRequestsWhenStopped": 357
+  },
+  "recoveredAt": "2026-11-29T15:41:18.995Z"
+}

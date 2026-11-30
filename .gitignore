@@ -1,0 +1,31 @@
+# Office/reference files (not part of the deliverable)
+*.pptx
+*.jpg
+*.jpeg
+*.png
+
+# Dependencies & build output (any nested project)
+**/node_modules/
+**/dist/
+**/coverage/
+**/*.tsbuildinfo
+
+# Environment & secrets
+**/.env
+**/.env.*
+!**/.env.example
+
+# Uploaded files
+**/uploads/products/*
+!**/uploads/products/.gitkeep
+
+# OS/editor
+.codex/
+test-results/
+playwright-report/
+**/.DS_Store
+**/npm-debug.log*
+
+# Local reports, extracted references and private build intermediates
+tmp/
+output/
