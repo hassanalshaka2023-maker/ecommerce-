@@ -4,6 +4,8 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import type { NextFunction, Request, Response } from 'express';
 import { instanceId } from './health/health.controller.js';
+import { correlateRequest } from './observability/request-log.js';
+import { observeHttp } from './observability/http-metrics.js';
 import { AllExceptionsFilter } from './common/all-exceptions.filter.js';
 
 // Shared by main.ts and the e2e tests, so the tests run the exact production setup.
@@ -15,6 +17,8 @@ export function setupApp(app: NestExpressApplication) {
     res.setHeader('X-Instance-Id', instanceId);
     next();
   });
+  app.use(observeHttp);
+  app.use(correlateRequest);
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.enableCors({
     origin: (
@@ -23,7 +27,7 @@ export function setupApp(app: NestExpressApplication) {
     )
       .split(',')
       .map((origin) => origin.trim()),
-    exposedHeaders: ['ETag', 'X-Instance-Id'],
+    exposedHeaders: ['ETag', 'X-Instance-Id', 'X-Correlation-Id'],
   });
   // Express adds an ETag (a fingerprint of the body) to every response. When the
   // client sends it back in If-None-Match and nothing changed, the answer is 304

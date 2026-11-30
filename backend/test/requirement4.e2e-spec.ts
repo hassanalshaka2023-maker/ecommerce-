@@ -247,9 +247,10 @@ describe('Requirement 4 — queues, worker and real-time updates', () => {
         calls++;
         throw new Error('mail server down');
       });
-      await placeOrder((await newCustomer()).token, await newProduct()).expect(
-        201,
-      );
+      const order = await placeOrder(
+        (await newCustomer()).token,
+        await newProduct(),
+      ).expect(201);
 
       await waitFor(async () => (await queueSize(DLQ)) === 1, 10_000);
       expect(calls).toBe(MAX_ATTEMPTS);
@@ -257,8 +258,11 @@ describe('Requirement 4 — queues, worker and real-time updates', () => {
       expect(dead && dead.properties.headers?.['x-attempts']).toBe(
         MAX_ATTEMPTS,
       );
-      expect(String(dead && dead.properties.headers?.['x-error'])).toContain(
-        'mail server down',
+      expect(dead && dead.properties.headers?.['x-error']).toBe(
+        'email_delivery_failed',
+      );
+      expect(dead && dead.properties.correlationId).toBe(
+        order.headers['x-correlation-id'],
       );
       expect(await queueSize(EMAIL_QUEUE)).toBe(0);
       expect(await queueSize(RETRY_QUEUE)).toBe(0);

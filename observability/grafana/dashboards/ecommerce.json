@@ -1,0 +1,172 @@
+{
+  "uid": "ecommerce-overview",
+  "title": "Ecommerce Observability",
+  "schemaVersion": 39,
+  "version": 1,
+  "tags": [
+    "ecommerce",
+    "requirement-6"
+  ],
+  "timezone": "browser",
+  "refresh": "5s",
+  "time": {
+    "from": "now-5m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "HTTP requests by API replica",
+      "description": "Estimated count in a moving one-minute window. Health probes and scrapes are excluded.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecommerce-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (replica) (increase(ecommerce_http_requests_total[1m]))",
+          "legendFormat": "{{replica}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "ecommerce-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "HTTP latency p95 by API replica",
+      "description": "Estimated 95th percentile from histogram buckets for the last minute.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecommerce-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (replica, le) (rate(ecommerce_http_request_duration_seconds_bucket[1m])))",
+          "legendFormat": "{{replica}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "ecommerce-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "HTTP errors by API replica",
+      "description": "4xx and 5xx are shown separately as counts over the last minute.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecommerce-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (replica) (increase(ecommerce_http_requests_total{status=~\"4..\"}[1m])) or on (replica) (0 * sum by (replica) (increase(ecommerce_http_requests_total[1m])))",
+          "legendFormat": "4xx · {{replica}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "ecommerce-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (replica) (increase(ecommerce_http_requests_total{status=~\"5..\"}[1m])) or on (replica) (0 * sum by (replica) (increase(ecommerce_http_requests_total[1m])))",
+          "legendFormat": "5xx · {{replica}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "ecommerce-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "RabbitMQ email queue depth",
+      "description": "Ready and in-flight messages for the main, retry, and dead-letter queues.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecommerce-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rabbitmq_detailed_queue_messages_ready",
+          "legendFormat": "{{queue}} · ready",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "ecommerce-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "rabbitmq_detailed_queue_messages_unacked",
+          "legendFormat": "{{queue}} · in flight",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "ecommerce-prometheus"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,6 +1,5 @@
 import {
   Injectable,
-  Logger,
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
@@ -13,10 +12,14 @@ import {
   EXCHANGE,
 } from '../messaging/broker.js';
 import { OutboxEvent } from './outbox-event.entity.js';
+import {
+  currentCorrelationId,
+  validCorrelationId,
+  writeLog,
+} from '../observability/request-log.js';
 
 @Injectable()
 export class EventsService implements OnModuleInit, OnModuleDestroy {
-  private readonly logger = new Logger(EventsService.name);
   private connection?: RecoveringChannelModel;
   private channel?: ConfirmChannel;
   private timer?: NodeJS.Timeout;
@@ -58,7 +61,10 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     return manager.save(OutboxEvent, {
       exchange: EXCHANGE,
       routingKey,
-      payload,
+      payload: {
+        ...payload,
+        observabilityCorrelationId: currentCorrelationId(),
+      },
     });
   }
 
@@ -81,25 +87,34 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         if (!events.length) return;
 
         for (const event of events) {
+          const { observabilityCorrelationId, ...payload } =
+            event.payload as Record<string, unknown>;
           this.channel!.publish(
             event.exchange,
             event.routingKey,
-            Buffer.from(JSON.stringify(event.payload)),
+            Buffer.from(JSON.stringify(payload)),
             {
               persistent: true, // survives a RabbitMQ restart
               messageId: event.id,
               contentType: 'application/json',
+              correlationId: validCorrelationId(observabilityCorrelationId),
             },
           );
           event.publishedAt = new Date();
         }
         await this.channel!.waitForConfirms();
         await tx.save(events);
+        for (const event of events) {
+          writeLog('api', 'outbox.published', {
+            correlation_id: validCorrelationId(
+              (event.payload as { observabilityCorrelationId?: unknown })
+                .observabilityCorrelationId,
+            ),
+          });
+        }
       });
-    } catch (error) {
-      this.logger.warn(
-        `Outbox flush failed, will retry: ${(error as Error).message}`,
-      );
+    } catch {
+      writeLog('api', 'outbox.publish_failed');
     } finally {
       this.flushing = false;
     }

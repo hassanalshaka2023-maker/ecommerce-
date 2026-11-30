@@ -1,0 +1,6 @@
+Backend production build: PASS
+Type-aware lint: PASS
+ Test Files  6 passed (6)
+      Tests  48 passed (48)
+   Duration  31.52s (transform 729ms, setup 451ms, import 9.72s, tests 20.14s, environment 1ms)
+All four patches applied in order to a clean copy of commit 1786d94.

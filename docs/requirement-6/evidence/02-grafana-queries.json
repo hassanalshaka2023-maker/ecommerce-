@@ -1,0 +1,123 @@
+{
+  "stage": 2,
+  "startedAt": "2026-11-30T13:58:24.847Z",
+  "panels": [
+    {
+      "title": "HTTP requests by API replica",
+      "queries": [
+        {
+          "series": [
+            {
+              "replica": "872c6e77ba91",
+              "value": 62.17842663127466
+            },
+            {
+              "replica": "6848e129f45a",
+              "value": 64.36363636363636
+            },
+            {
+              "replica": "33fdee887491",
+              "value": 44.72727272727273
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "HTTP latency p95 by API replica",
+      "queries": [
+        {
+          "series": [
+            {
+              "replica": "33fdee887491",
+              "value": 0.08687499999999988
+            },
+            {
+              "replica": "872c6e77ba91",
+              "value": 0.08583333333333329
+            },
+            {
+              "replica": "6848e129f45a",
+              "value": 0.10750000000000046
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "HTTP errors by API replica",
+      "queries": [
+        {
+          "series": [
+            {
+              "replica": "872c6e77ba91",
+              "value": 0
+            },
+            {
+              "replica": "6848e129f45a",
+              "value": 0
+            },
+            {
+              "replica": "33fdee887491",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "series": [
+            {
+              "replica": "872c6e77ba91",
+              "value": 0
+            },
+            {
+              "replica": "6848e129f45a",
+              "value": 0
+            },
+            {
+              "replica": "33fdee887491",
+              "value": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "RabbitMQ email queue depth",
+      "queries": [
+        {
+          "series": [
+            {
+              "queue": "emails.dlq",
+              "value": 0
+            },
+            {
+              "queue": "emails.retry",
+              "value": 0
+            },
+            {
+              "queue": "emails",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "series": [
+            {
+              "queue": "emails.dlq",
+              "value": 0
+            },
+            {
+              "queue": "emails.retry",
+              "value": 0
+            },
+            {
+              "queue": "emails",
+              "value": 0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "finishedAt": "2026-11-30T13:58:25.163Z"
+}

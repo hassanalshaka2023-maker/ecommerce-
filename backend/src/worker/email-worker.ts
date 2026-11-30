@@ -1,6 +1,6 @@
 import type { ConfirmChannel, ConsumeMessage } from 'amqplib';
-import { hostname } from 'node:os';
 import { createHash } from 'node:crypto';
+import { validCorrelationId, writeLog } from '../observability/request-log.js';
 import type { EmailDeliveryStore } from './email-delivery.store.js';
 import {
   assertTopology,
@@ -57,6 +57,10 @@ export function startEmailWorker(send: SendEmail, store?: EmailDeliveryStore) {
     await channel.prefetch(1); // one email at a time
     await channel.consume(EMAIL_QUEUE, async (message) => {
       if (!message) return;
+      const correlationId = validCorrelationId(
+        message.properties.correlationId,
+      );
+      writeLog('worker', 'email.received', { correlation_id: correlationId });
       try {
         const event = JSON.parse(message.content.toString()) as OrderCreated;
         const id = `${EMAIL_QUEUE}:${message.properties.messageId ?? event.order.id}`;
@@ -66,11 +70,11 @@ export function startEmailWorker(send: SendEmail, store?: EmailDeliveryStore) {
           ? await store.deliverOnce(id, () => send(email))
           : (await send(email), true);
         channel.ack(message);
-        console.log(
-          `worker=${hostname()} email=${sent ? 'sent' : 'duplicate-skipped'} message=${message.properties.messageId}`,
-        );
-      } catch (error) {
-        await retryOrBury(channel, message, error);
+        writeLog('worker', sent ? 'email.sent' : 'email.duplicate_skipped', {
+          correlation_id: correlationId,
+        });
+      } catch {
+        await retryOrBury(channel, message, correlationId);
       }
     });
   });
@@ -79,22 +83,32 @@ export function startEmailWorker(send: SendEmail, store?: EmailDeliveryStore) {
 async function retryOrBury(
   channel: ConfirmChannel,
   message: ConsumeMessage,
-  error: unknown,
+  correlationId: string | undefined,
 ) {
   const attempts = Number(message.properties.headers?.['x-attempts'] ?? 0) + 1;
   const target = attempts < MAX_ATTEMPTS ? RETRY_QUEUE : DLQ;
-  console.warn(
-    `email failed (attempt ${attempts}/${MAX_ATTEMPTS}) -> ${target}: ${String(error)}`,
-  );
   try {
     channel.sendToQueue(target, message.content, {
       persistent: true,
       messageId: message.properties.messageId,
-      headers: { 'x-attempts': attempts, 'x-error': String(error) },
+      correlationId,
+      headers: { 'x-attempts': attempts, 'x-error': 'email_delivery_failed' },
     });
     await channel.waitForConfirms();
     channel.ack(message); // the copy is safe in the other queue, so the original can go
+    writeLog(
+      'worker',
+      target === DLQ ? 'email.dead_lettered' : 'email.retry_scheduled',
+      {
+        correlation_id: correlationId,
+        attempt: attempts,
+      },
+    );
   } catch {
+    writeLog('worker', 'email.requeue', {
+      correlation_id: correlationId,
+      attempt: attempts,
+    });
     // A closed channel has already requeued its unacknowledged deliveries.
     try {
       channel.nack(message, false, true);

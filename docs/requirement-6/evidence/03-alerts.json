@@ -1,0 +1,36 @@
+{
+  "stage": 3,
+  "startedAt": "2026-11-30T13:59:01.655Z",
+  "queue": {
+    "name": "EmailQueueBacklog",
+    "prometheus": "firing",
+    "alertmanager": "active",
+    "startsAt": "2026-11-30T13:59:21.709Z",
+    "observedAt": "2026-11-30T13:59:22.457Z",
+    "successfulOrders": 8,
+    "ready": 8,
+    "readyAfterWorkerRecovery": 0
+  },
+  "errors": {
+    "statusCounts": {
+      "503": 12,
+      "504": 84
+    },
+    "name": "HighApiErrorRate",
+    "prometheus": "firing",
+    "alertmanager": "active",
+    "startsAt": "2026-11-30T13:59:56.709Z",
+    "observedAt": "2026-11-30T13:59:59.580Z"
+  },
+  "replica": {
+    "name": "ApiReplicaMissing",
+    "prometheus": "firing",
+    "alertmanager": "active",
+    "startsAt": "2026-11-30T14:00:26.709Z",
+    "observedAt": "2026-11-30T14:00:27.413Z",
+    "catalogStatusWhileStopped": 200,
+    "healthyApiScrapes": 2
+  },
+  "activeAlertsAfterRecovery": [],
+  "finishedAt": "2026-11-30T14:00:57.669Z"
+}

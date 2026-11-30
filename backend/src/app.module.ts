@@ -27,8 +27,8 @@ import { HealthController } from './health/health.controller.js';
           max: Number(process.env.DB_POOL_SIZE ?? 10),
           connectionTimeoutMillis: 3000,
         },
-        // DB_LOGGING=true prints every SQL query, to see what a request really costs.
-        logging: process.env.DB_LOGGING === 'true',
+        // SQL queries and bound values can contain credentials and personal data.
+        logging: false,
       }),
     }),
     // Read-only copy of the database, used by the busiest read endpoints.
@@ -43,7 +43,7 @@ import { HealthController } from './health/health.controller.js';
           max: Number(process.env.DB_POOL_SIZE ?? 10),
           connectionTimeoutMillis: 3000,
         },
-        logging: process.env.DB_LOGGING === 'true',
+        logging: false,
       }),
     }),
     JwtModule.registerAsync({

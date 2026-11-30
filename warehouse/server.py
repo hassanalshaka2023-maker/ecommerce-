@@ -1,4 +1,9 @@
+import json
+import logging
 import os
+import re
+import socket
+from datetime import datetime, timezone
 from concurrent import futures
 
 import grpc
@@ -26,7 +31,62 @@ CREATE TABLE IF NOT EXISTS reservations (
 """
 
 
-pool = ConnectionPool(DATABASE_URL, open=True)
+# The pool can report connection details through Python logging.
+pool_logger = logging.getLogger("psycopg.pool")
+pool_logger.addHandler(logging.NullHandler())
+pool_logger.propagate = False
+pool = ConnectionPool(DATABASE_URL, open=False)
+
+CORRELATION_PATTERN = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+)
+
+
+def write_log(event, **fields):
+    print(
+        json.dumps({
+            "timestamp": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            "service": "warehouse",
+            "instance": socket.gethostname(),
+            "event": event,
+            **fields,
+        }),
+        flush=True,
+    )
+
+
+class RequestLogInterceptor(grpc.ServerInterceptor):
+    def intercept_service(self, continuation, details):
+        handler = continuation(details)
+        if handler is None or handler.unary_unary is None:
+            return handler
+        correlation_id = next(
+            (value for key, value in (details.invocation_metadata or ())
+             if key == "x-correlation-id" and CORRELATION_PATTERN.fullmatch(value)),
+            None,
+        )
+        rpc_name = details.method.rsplit("/", 1)[-1]
+
+        def traced(request, context):
+            outcome = "error"
+            try:
+                response = handler.unary_unary(request, context)
+                outcome = "ok"
+                return response
+            except Exception:
+                if context.code() is None:
+                    context.abort(grpc.StatusCode.INTERNAL, "Warehouse operation failed")
+                raise
+            finally:
+                write_log("rpc.completed", rpc=rpc_name, correlation_id=correlation_id, outcome=outcome)
+
+        return grpc.unary_unary_rpc_method_handler(
+            traced,
+            request_deserializer=handler.request_deserializer,
+            response_serializer=handler.response_serializer,
+        )
+
+
 
 class OutOfStock(Exception):
     pass
@@ -90,16 +150,24 @@ class Warehouse(rpc.WarehouseServicer):
 
 
 def serve():
+    pool.open()
     with pool.connection() as conn:
         conn.execute(SCHEMA)
 
-    server = grpc.server(futures.ThreadPoolExecutor(max_workers=10))
+    server = grpc.server(
+        futures.ThreadPoolExecutor(max_workers=10),
+        interceptors=[RequestLogInterceptor()],
+    )
     rpc.add_WarehouseServicer_to_server(Warehouse(), server)
     server.add_insecure_port("[::]:50051")
     server.start()
-    print("Warehouse gRPC server listening on :50051")
+    write_log("warehouse.ready")
     server.wait_for_termination()
 
 
 if __name__ == "__main__":
-    serve()
+    try:
+        serve()
+    except Exception:
+        write_log("warehouse.startup_failed")
+        raise SystemExit(1) from None

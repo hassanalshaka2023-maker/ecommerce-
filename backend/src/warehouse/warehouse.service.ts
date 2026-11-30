@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import {
   credentials,
   loadPackageDefinition,
+  Metadata,
   type ServiceError,
   status,
 } from '@grpc/grpc-js';
@@ -13,6 +14,8 @@ import {
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+
+import { currentCorrelationId } from '../observability/request-log.js';
 
 const TIMEOUT_MS = 2000;
 // Same contract file the Python service uses.
@@ -53,8 +56,12 @@ export class WarehouseService {
   private call(method: string, request: object): Promise<any> {
     return new Promise((resolve, reject) => {
       const deadline = Date.now() + TIMEOUT_MS;
+      const metadata = new Metadata();
+      const correlationId = currentCorrelationId();
+      if (correlationId) metadata.set('x-correlation-id', correlationId);
       this.client[method](
         request,
+        metadata,
         { deadline },
         (error: ServiceError | null, response: unknown) =>
           error ? reject(toHttpError(error)) : resolve(response),

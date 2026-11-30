@@ -1,0 +1,31 @@
+groups:
+  - name: ecommerce
+    rules:
+      - alert: EmailQueueBacklog
+        expr: max(rabbitmq_detailed_queue_messages_ready{job="rabbitmq",queue="emails"}) >= 5
+        for: 10s
+        labels:
+          severity: warning
+        annotations:
+          summary: At least five email messages are waiting for a worker
+      - alert: HighApiErrorRate
+        expr: |
+          (
+            sum(increase(ecommerce_http_requests_total{status=~"5.."}[1m]))
+            /
+            clamp_min(sum(increase(ecommerce_http_requests_total[1m])), 1)
+          ) > 0.10
+          and
+          sum(increase(ecommerce_http_requests_total{status=~"5.."}[1m])) >= 5
+        for: 10s
+        labels:
+          severity: critical
+        annotations:
+          summary: More than ten percent of completed API responses are HTTP 5xx
+      - alert: ApiReplicaMissing
+        expr: (count(up{job="api"} == 1) or vector(0)) < 3
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: Fewer than three API replicas are available to scrape

@@ -84,3 +84,7 @@ The browser communicates only with the API. Product/order lists are paginated, s
 See [FRONTEND_GUIDE.md](FRONTEND_GUIDE.md) for the Arabic integration guide and endpoint contracts.
 
 See [PROJECT_REPORT_AR.md](PROJECT_REPORT_AR.md) for the short Arabic project report and [VERIFICATION.md](VERIFICATION.md) for the latest test results.
+
+## Monitoring and observability
+
+The Requirement 6 guide covers Prometheus, Grafana, alerting, and request correlation. [Arabic guide and verification evidence](docs/requirement-6/README-ar.md).
