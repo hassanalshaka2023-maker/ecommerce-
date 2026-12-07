@@ -10,11 +10,14 @@ import {
 import type { Server, Socket } from 'socket.io';
 import { type AuthUser, Role } from '../common/auth.js';
 import { OrdersService } from '../orders/orders.service.js';
+import { instanceId } from '../health/health.controller.js';
 
 // Two channels, each checked before anyone joins:
 //   admin           admins only: new orders and every status change
 //   order:<id>      the owner of that order (or an admin): its status changes
-@WebSocketGateway()
+// A WebSocket stays on one TCP connection. HTTP polling would require affinity
+// because Engine.IO keeps the polling session in the process that created it.
+@WebSocketGateway({ transports: ['websocket'] })
 export class RealtimeGateway implements OnGatewayInit {
   @WebSocketServer() server: Server;
 
@@ -24,6 +27,9 @@ export class RealtimeGateway implements OnGatewayInit {
   ) {}
 
   afterInit(server: Server) {
+    server.engine.on('initial_headers', (headers) => {
+      headers['X-Instance-Id'] = instanceId;
+    });
     // Nobody connects without a valid token, and the connection ends when the token expires.
     server.use((socket, next) => {
       try {
@@ -65,6 +71,18 @@ export class RealtimeGateway implements OnGatewayInit {
       return { ok: true };
     }
 
+    return { ok: false, error: 'unknown channel' };
+  }
+
+  @SubscribeMessage('unsubscribe')
+  async unsubscribe(
+    @ConnectedSocket() socket: Socket,
+    @MessageBody() body?: { channel?: string; orderId?: string },
+  ) {
+    if (body?.channel === 'order' && typeof body.orderId === 'string') {
+      await socket.leave(`order:${body.orderId}`);
+      return { ok: true };
+    }
     return { ok: false, error: 'unknown channel' };
   }
 }

@@ -16,8 +16,16 @@
 !**/.env.example
 
 # Uploaded files
-**/uploads/
+**/uploads/products/*
+!**/uploads/products/.gitkeep
 
 # OS/editor
+.codex/
+test-results/
+playwright-report/
 **/.DS_Store
 **/npm-debug.log*
+
+# Local reports, extracted references and private build intermediates
+tmp/
+output/

@@ -1,4 +1,12 @@
-import { Body, Controller, HttpCode, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
+import { Auth, type AuthUser, CurrentUser } from '../common/auth.js';
 import { ApiTags } from '@nestjs/swagger';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { LoginDto, RegisterDto } from './users.dto.js';
@@ -19,5 +27,17 @@ export class UsersController {
   @UseGuards(ThrottlerGuard)
   login(@Body() dto: LoginDto) {
     return this.users.login(dto);
+  }
+}
+
+@ApiTags('users')
+@Controller('users')
+export class ProfileController {
+  constructor(private readonly users: UsersService) {}
+
+  @Get('me')
+  @Auth()
+  me(@CurrentUser() user: AuthUser) {
+    return this.users.profile(user.id);
   }
 }

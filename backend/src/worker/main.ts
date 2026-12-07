@@ -1,4 +1,8 @@
 import nodemailer from 'nodemailer';
+import { hostname } from 'node:os';
+import { DataSource } from 'typeorm';
+import { EmailDelivery } from './email-delivery.entity.js';
+import { EmailDeliveryStore } from './email-delivery.store.js';
 import { startEmailWorker } from './email-worker.js';
 
 // Any SMTP service works: a real provider (see .env.example) or Mailpit, the local mail catcher.
@@ -18,12 +22,26 @@ const transport = nodemailer.createTransport({
   socketTimeout: 15_000,
 });
 
-const worker = await startEmailWorker(async (email) => {
-  await transport.sendMail({ from: MAIL_FROM ?? 'shop@example.com', ...email });
-});
+const db = await new DataSource({
+  type: 'postgres',
+  url: process.env.DATABASE_URL,
+  entities: [EmailDelivery],
+  synchronize: false,
+  extra: { max: 2, connectionTimeoutMillis: 3000 },
+}).initialize();
+const worker = await startEmailWorker(
+  async (email) => {
+    await transport.sendMail({
+      from: MAIL_FROM ?? 'shop@example.com',
+      ...email,
+    });
+  },
+  new EmailDeliveryStore(db, hostname()),
+);
 console.log(`email worker ready (SMTP ${SMTP_HOST}:${SMTP_PORT})`);
 
 process.on('SIGTERM', async () => {
   await worker.close();
+  await db.destroy();
   process.exit(0);
 });

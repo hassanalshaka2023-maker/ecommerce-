@@ -66,6 +66,11 @@ export class ProductsController {
     return this.products.findAll(query);
   }
 
+  @Get('categories')
+  categories() {
+    return this.products.categories();
+  }
+
   @Get(':id')
   findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.products.findOne(id);

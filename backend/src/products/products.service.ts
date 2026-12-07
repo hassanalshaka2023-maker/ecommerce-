@@ -4,7 +4,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { ILike, In, Repository } from 'typeorm';
 import { CacheService } from '../common/cache.service.js';
 import { Product } from './product.entity.js';
 import {
@@ -47,18 +47,44 @@ export class ProductsService {
     return product;
   }
 
-  findAll({ category, page = 1, limit = 10 }: QueryProductsDto) {
-    const key = `list:${category ?? ''}:${page}:${limit}`;
+  findAll({ category, q, page = 1, limit = 10 }: QueryProductsDto) {
+    const key = JSON.stringify(['list', category ?? '', q ?? '', page, limit]);
     return this.cache.wrap('products', key, async () => {
       const [items, total] = await (
         await this.reader()
       ).findAndCount({
-        where: category ? { category } : {},
+        where: q?.trim()
+          ? [
+              {
+                ...(category ? { category } : {}),
+                name: ILike(`%${q.trim()}%`),
+              },
+              {
+                ...(category ? { category } : {}),
+                description: ILike(`%${q.trim()}%`),
+              },
+            ]
+          : category
+            ? { category }
+            : {},
         order: { createdAt: 'DESC' },
         skip: (page - 1) * limit,
         take: limit,
       });
       return { items, total, page, limit };
+    });
+  }
+
+  categories() {
+    return this.cache.wrap('products', 'categories', async () => {
+      const rows = await (
+        await this.reader()
+      )
+        .createQueryBuilder('product')
+        .select('DISTINCT product.category', 'category')
+        .orderBy('product.category', 'ASC')
+        .getRawMany<{ category: string }>();
+      return rows.map((row) => row.category);
     });
   }
 
